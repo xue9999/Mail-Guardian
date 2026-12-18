@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -390,68 +389,53 @@ func TestCatalogLockContentionAndConcurrentWriters(t *testing.T) {
 		t.Fatal("busy operations blocked")
 	}
 	unix.Close(lock)
+	// A winning writer holds the lock across several fsyncs. Give both groups
+	// the same bounded retry window, and retry only lock contention.
+	advance := func(r Receipt) (VerifiedReceipt, error) {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			result, err := VerifyAndAdvanceCatalog(directory, r, identity.Recipient(), policy)
+			if !errors.Is(err, ErrCatalogBusy) || !time.Now().Before(deadline) {
+				return result, err
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
 	const writers = 20
 	var wg sync.WaitGroup
-	errorsSeen := make(chan error, writers)
 	for sequence := 1; sequence <= writers; sequence++ {
 		r := catalogResign(t, receipt, priv, uint64(sequence), "")
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			deadline := time.Now().Add(3 * time.Second)
-			for {
-				_, err := VerifyAndAdvanceCatalog(directory, r, identity.Recipient(), policy)
-				if errors.Is(err, ErrCatalogBusy) && time.Now().Before(deadline) {
-					time.Sleep(time.Millisecond)
-					continue
-				}
-				if err != nil && !strings.Contains(err.Error(), "stale or conflicting") {
-					errorsSeen <- err
-				}
-				return
+		wg.Go(func() {
+			if _, err := advance(r); err != nil && !strings.Contains(err.Error(), "stale or conflicting") {
+				t.Errorf("writer %d: %v", r.Payload.Sequence, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
-	close(errorsSeen)
-	for err := range errorsSeen {
-		t.Error(err)
-	}
 	mark, err := CatalogWatermark(directory, pins)
 	if err != nil || mark.Sequence != writers {
 		t.Fatalf("highest sequence not durable: %+v %v", mark, err)
 	}
 	// At one shared sequence, mutually conflicting signed receipts cannot both win.
-	var winners atomic.Int32
-	errorsSeen = make(chan error, 2)
+	winners := make(chan Watermark, 2)
 	for _, digest := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64)} {
 		r := catalogResign(t, receipt, priv, writers+1, digest)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for attempt := 0; attempt < 100; attempt++ {
-				_, err := VerifyAndAdvanceCatalog(directory, r, identity.Recipient(), policy)
-				if errors.Is(err, ErrCatalogBusy) {
-					time.Sleep(time.Millisecond)
-					continue
-				}
-				if err == nil {
-					winners.Add(1)
-				} else if !strings.Contains(err.Error(), "stale or conflicting") {
-					errorsSeen <- err
-				}
-				return
+		wg.Go(func() {
+			result, err := advance(r)
+			if err == nil {
+				winners <- result.NextWatermark
+			} else if !strings.Contains(err.Error(), "stale or conflicting") {
+				t.Errorf("conflicting writer: %v", err)
 			}
-			errorsSeen <- errors.New("conflicting writer did not acquire lock within bound")
-		}()
+		})
 	}
 	wg.Wait()
-	close(errorsSeen)
-	for err := range errorsSeen {
-		t.Error(err)
+	if len(winners) != 1 {
+		t.Fatalf("conflicting winning writers = %d", len(winners))
 	}
-	if winners.Load() != 1 {
-		t.Fatalf("conflicting winning writers = %d", winners.Load())
+	winner := <-winners
+	if stored, err := CatalogWatermark(directory, pins); err != nil || stored != winner || stored.Sequence != writers+1 {
+		t.Fatalf("winning watermark not durable: got %+v, want %+v: %v", stored, winner, err)
 	}
 }
 
