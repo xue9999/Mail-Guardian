@@ -1,5 +1,6 @@
 #!/bin/bash
 # Shared release contract. No Python, Go, Swift or Xcode needed to verify a ZIP.
+GUARDIAN_GO_REQUIREMENT='Go 1.26.12, 1.27.5 or newer required'
 safe_go_version() {
   local value="$1" major minor patch
   [[ "$value" =~ ^go([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
@@ -7,8 +8,8 @@ safe_go_version() {
   minor="${BASH_REMATCH[2]}"
   patch="${BASH_REMATCH[3]}"
   (( major > 1 || (major == 1 && minor > 27) ||
-     (major == 1 && minor == 27 && patch >= 4) ||
-     (major == 1 && minor == 26 && patch >= 11) ))
+     (major == 1 && minor == 27 && patch >= 5) ||
+     (major == 1 && minor == 26 && patch >= 12) ))
 }
 release_error() { printf 'Invalid package: %s\n' "$*" >&2; return 1; }
 release_hashes() (

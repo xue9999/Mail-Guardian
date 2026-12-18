@@ -13,6 +13,8 @@ mkdir -p "$GUARDIAN_PACKAGE_ROOT/deploy" "$GUARDIAN_PACKAGE_DIST"
 GO="${GO:-go}"
 (
   cd "$PROJECT_DIR"
+  source "$PROJECT_DIR/scripts/release-common.sh"
+  safe_go_version "$("$GO" env GOVERSION)" || { release_error "$GUARDIAN_GO_REQUIREMENT"; exit 1; }
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$GO" build -trimpath -ldflags "-s -w -X main.version=${GUARDIAN_PACKAGE_VERSION}" -o "$GUARDIAN_PACKAGE_ROOT/guardian" ./cmd/guardian
   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$GO" build -trimpath -ldflags "-s -w" -o "$GUARDIAN_PACKAGE_ROOT/guardian-recovery" ./cmd/guardian-recovery
 )

@@ -2,7 +2,7 @@ module github.com/xue9999/Mail-Guardian
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	filippo.io/age v1.3.2

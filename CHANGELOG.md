@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Build with Go 1.27.4 to address GO-2026-6859. macOS release packaging and
-  installation now require Go 1.27.4 or Go 1.26.11 on their respective lines.
+- Build with Go 1.27.5 to address GO-2026-7038, GO-2026-7049, GO-2026-7051
+  and GO-2026-7052 while retaining the fix for GO-2026-6859. Linux and macOS
+  packaging and the macOS installer now require at least Go 1.26.12 or
+  Go 1.27.5 on their respective lines.
 
 ## 0.7.0 — 2026-11-01
 
